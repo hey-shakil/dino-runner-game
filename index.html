@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"/>
+<title>DINO RUN</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:     #0d0d0d;
+    --fg:     #e8e8d0;
+    --green:  #39ff14;
+    --amber:  #ffb300;
+    --red:    #ff3c3c;
+    --dim:    #333322;
+    --scanH:  2px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    overflow: hidden;
+    font-family: 'Press Start 2P', monospace;
+    color: var(--fg);
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+  }
+
+  /* CRT scanline overlay */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent calc(var(--scanH) * 2 - 1px),
+      rgba(0,0,0,0.18) calc(var(--scanH) * 2 - 1px),
+      rgba(0,0,0,0.18) calc(var(--scanH) * 2)
+    );
+    pointer-events: none; z-index: 9999;
+    mix-blend-mode: multiply;
+  }
+
+  /* Vignette */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: radial-gradient(ellipse at center,
+      transparent 55%,
+      rgba(0,0,0,0.55) 100%);
+    pointer-events: none; z-index: 9998;
+  }
+
+  /* ── WRAPPER ── */
+  #wrap {
+    position: relative;
+    width: min(900px, 96vw);
+  }
+
+  /* ── HUD ── */
+  #hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 0 4px 10px;
+    font-size: clamp(0.45rem, 1.8vw, 0.62rem);
+    letter-spacing: 0.1em;
+  }
+  #hud .label { color: var(--dim); }
+  #score-val  { color: var(--green); min-width: 6ch; text-align: right; }
+  #hi-val     { color: var(--amber); min-width: 6ch; text-align: right; }
+
+  /* ── CANVAS FRAME ── */
+  #frame {
+    position: relative;
+    border: 2px solid var(--dim);
+    box-shadow:
+      0 0 0 1px #000,
+      0 0 24px rgba(57,255,20,0.07),
+      inset 0 0 40px rgba(0,0,0,0.4);
+    background: #111;
+    overflow: hidden;
+    /* phosphor glow */
+    filter: brightness(1.05) contrast(1.1);
+  }
+
+  canvas {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  /* ── OVERLAY (start / gameover) ── */
+  #overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: clamp(10px, 3vw, 22px);
+    background: rgba(13,13,13,0.82);
+    transition: opacity 0.25s;
+    z-index: 10;
+  }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+
+  #overlay h1 {
+    font-size: clamp(1.1rem, 5vw, 2.2rem);
+    color: var(--green);
+    text-shadow: 0 0 18px var(--green), 0 0 40px rgba(57,255,20,0.4);
+    letter-spacing: 0.08em;
+    animation: flicker 3s infinite;
+  }
+  #overlay .sub {
+    font-size: clamp(0.38rem, 1.8vw, 0.54rem);
+    color: var(--fg);
+    opacity: 0.55;
+    letter-spacing: 0.15em;
+    text-align: center;
+    line-height: 2.2;
+  }
+  #overlay .go-score {
+    font-size: clamp(0.5rem, 2.2vw, 0.75rem);
+    color: var(--amber);
+    letter-spacing: 0.1em;
+  }
+  #overlay .go-best {
+    font-size: clamp(0.38rem, 1.6vw, 0.52rem);
+    color: var(--dim);
+    letter-spacing: 0.1em;
+  }
+
+  .btn {
+    margin-top: clamp(4px, 1.5vw, 10px);
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(0.42rem, 1.8vw, 0.58rem);
+    letter-spacing: 0.15em;
+    padding: clamp(10px,2.5vw,16px) clamp(20px,5vw,40px);
+    background: transparent;
+    color: var(--green);
+    border: 2px solid var(--green);
+    cursor: pointer;
+    box-shadow: 0 0 14px rgba(57,255,20,0.25), inset 0 0 10px rgba(57,255,20,0.06);
+    transition: all 0.15s;
+  }
+  .btn:hover, .btn:active {
+    background: var(--green);
+    color: #000;
+    box-shadow: 0 0 30px rgba(57,255,20,0.6);
+  }
+
+  /* ── FOOTER HINT ── */
+  #hint {
+    padding: 10px 4px 0;
+    font-size: clamp(0.32rem, 1.3vw, 0.44rem);
+    color: var(--dim);
+    letter-spacing: 0.18em;
+    text-align: center;
+    line-height: 2;
+  }
+
+  @keyframes flicker {
+    0%,19%,21%,23%,25%,54%,56%,100% { opacity:1; }
+    20%,24%,55% { opacity:0.6; }
+  }
+</style>
+</head>
+<body>
+
+<div id="wrap">
+  <div id="hud">
+    <span><span class="label">SCORE </span><span id="score-val">00000</span></span>
+    <span><span class="label">BEST &nbsp;</span><span id="hi-val">00000</span></span>
+  </div>
+
+  <div id="frame">
+    <canvas id="c"></canvas>
+
+    <div id="overlay">
+      <h1 id="ov-title">DINO RUN</h1>
+      <div class="sub" id="ov-sub">
+        PRESS SPACE / ↑ TO JUMP<br/>
+        TAP SCREEN ON MOBILE
+      </div>
+      <div class="go-score" id="ov-score" style="display:none"></div>
+      <div class="go-best"  id="ov-best"  style="display:none"></div>
+      <button class="btn" id="ov-btn">▶ &nbsp;START</button>
+    </div>
+  </div>
+
+  <div id="hint">
+    SPACE / ↑ — JUMP &nbsp;·&nbsp; TAP — JUMP ON MOBILE &nbsp;·&nbsp; DOUBLE JUMP AVAILABLE
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════
+//  DINO RUN — full game engine
+// ════════════════════════════════════════════════════════════
+
+const canvas  = document.getElementById('c');
+const ctx     = canvas.getContext('2d');
+const frame   = document.getElementById('frame');
+const overlay = document.getElementById('overlay');
+const ovTitle = document.getElementById('ov-title');
+const ovSub   = document.getElementById('ov-sub');
+const ovScore = document.getElementById('ov-score');
+const ovBest  = document.getElementById('ov-best');
+const ovBtn   = document.getElementById('ov-btn');
+const scoreEl = document.getElementById('score-val');
+const hiEl    = document.getElementById('hi-val');
+
+// ── SIZING ──────────────────────────────────────────────────
+const BASE_W = 900, BASE_H = 280;
+let W, H, S; // S = pixel scale
+
+function resize() {
+  const maxW  = Math.min(window.innerWidth * 0.96, 900);
+  S = maxW / BASE_W;
+  W = BASE_W; H = BASE_H;
+  canvas.width  = W;
+  canvas.height = H;
+  canvas.style.width  = (W * S) + 'px';
+  canvas.style.height = (H * S) + 'px';
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── PALETTE ─────────────────────────────────────────────────
+const C = {
+  bg:     '#111111',
+  ground: '#2a2a1a',
+  glow:   '#39ff14',
+  amber:  '#ffb300',
+  red:    '#ff3c3c',
+  dino:   '#c8e89a',
+  dinoD:  '#7aad3a',
+  cactus: '#5aaa22',
+  cactuD: '#2d6600',
+  cloud:  '#1e2e1e',
+  star:   '#4a6040',
+  ptero:  '#66bb44',
+  ground2:'#1e1e10',
+  text:   '#e8e8d0',
+  dim:    '#333322',
+};
+
+// ── PIXEL-ART SPRITES (drawn procedurally) ──────────────────
+
+// Dino body parts — pixel art via rect arrays [x,y,w,h]
+// All coords in a 22×26 grid (unit = 1)
+const DINO_BODY = [
+  // head
+  [5,0,12,2],[4,2,14,2],[3,4,15,3],[3,4,2,2], // jaw
+  // eye region
+  [12,2,4,3],[13,3,2,2],
+  // body
+  [2,7,16,7],[1,9,18,5],[2,14,15,5],
+  // tail
+  [0,12,4,4],[0,16,3,2],[1,18,2,2],
+  // arm
+  [10,13,4,2],[9,15,4,2],
+];
+const DINO_EYE  = [[14,3,2,2]]; // white
+const DINO_PUPIL= [[15,3,1,1]]; // dark
+
+// Legs (two frames for running animation)
+const DINO_LEG_A = [
+  [4,19,4,3],[8,19,4,3],
+  [4,22,3,2],[8,21,3,2],
+];
+const DINO_LEG_B = [
+  [4,19,4,3],[8,19,4,3],
+  [5,22,3,2],[7,21,3,2],
+];
+
+function drawPixelArt(rects, color, ox, oy, unit) {
+  ctx.fillStyle = color;
+  for (const [x,y,w,h] of rects)
+    ctx.fillRect(ox + x*unit, oy + y*unit, w*unit, h*unit);
+}
+
+function drawDino(x, y, frame, ducking) {
+  const u = 2.2;
+  const by = ducking ? y + 14 : y;
+  if (ducking) {
+    // Duck shape — squashed
+    drawPixelArt([[0,2,22,10],[2,0,18,2],[4,12,14,4]], C.dino, x, by, u);
+    drawPixelArt([[15,1,4,4]], C.dino, x, by, u);
+    drawPixelArt([[17,2,2,2]], '#000', x, by, u);
+    drawPixelArt([[18,2,1,1]], C.dino, x, by, u);
+    // duck legs
+    drawPixelArt([[4,16,5,3],[11,16,5,3]], C.dinoD, x, by, u);
+  } else {
+    drawPixelArt(DINO_BODY, C.dino, x, by, u);
+    drawPixelArt(DINO_EYE,  '#e8ffe0', x, by, u);
+    drawPixelArt(DINO_PUPIL,'#0d0d0d', x, by, u);
+    const legs = frame % 2 === 0 ? DINO_LEG_A : DINO_LEG_B;
+    drawPixelArt(legs, C.dinoD, x, by, u);
+  }
+}
+
+function drawCactus(x, y, type) {
+  // type 0 = single tall, type 1 = double, type 2 = triple cluster
+  const u = 2;
+  if (type === 0) {
+    // Single tall
+    drawPixelArt([[3,0,4,20],[0,6,3,4],[7,8,3,4]], C.cactus, x, y, u);
+    drawPixelArt([[0,6,2,2],[7,8,2,2]], C.cactuD, x, y, u);
+  } else if (type === 1) {
+    // Double
+    drawPixelArt([[2,0,4,18],[0,5,2,4],[6,7,4,4]], C.cactus, x, y, u);
+    drawPixelArt([[12,2,4,18],[10,5,2,4],[16,7,4,4]], C.cactus, x, y, u);
+  } else {
+    // Triple cluster
+    drawPixelArt([[3,4,4,16],[0,8,3,4],[7,9,3,4]], C.cactus, x, y, u);
+    drawPixelArt([[13,2,4,18],[11,6,2,4],[17,8,3,4]], C.cactus, x, y, u);
+    drawPixelArt([[23,5,4,15],[21,8,2,4],[27,9,3,4]], C.cactus, x, y, u);
+  }
+}
+
+function drawPterodactyl(x, y, wingFrame) {
+  const u = 2;
+  // Body
+  ctx.fillStyle = C.ptero;
+  ctx.fillRect(x+6*u, y+3*u, 8*u, 4*u);
+  ctx.fillRect(x+4*u, y+2*u, 12*u, 3*u);
+  // Beak
+  ctx.fillRect(x+16*u, y+3*u, 4*u, 2*u);
+  // Eye
+  ctx.fillStyle = '#000';
+  ctx.fillRect(x+13*u, y+2*u, 2*u, 2*u);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x+13*u, y+2*u, 1*u, 1*u);
+  // Wings
+  if (wingFrame === 0) {
+    ctx.fillStyle = C.ptero;
+    ctx.fillRect(x+0*u, y+1*u, 6*u, 3*u);
+    ctx.fillRect(x+14*u, y+1*u, 6*u, 3*u);
+    ctx.fillRect(x+0*u, y+4*u, 4*u, 2*u);
+    ctx.fillRect(x+16*u, y+4*u, 4*u, 2*u);
+  } else {
+    ctx.fillStyle = C.ptero;
+    ctx.fillRect(x+0*u, y+5*u, 6*u, 3*u);
+    ctx.fillRect(x+14*u, y+5*u, 6*u, 3*u);
+    ctx.fillRect(x+1*u, y+8*u, 4*u, 2*u);
+    ctx.fillRect(x+15*u, y+8*u, 4*u, 2*u);
+  }
+}
+
+// ── GAME STATE ───────────────────────────────────────────────
+let state = 'idle'; // idle | playing | dead
+let raf;
+let score, hiScore = 0;
+let frame_n; // animation frame counter
+let speed;   // pixels per frame
+
+// Dino
+let dino, GROUND_Y;
+
+// Obstacles
+let obstacles = [];
+let obsCooldown = 0;
+
+// Clouds / stars
+let clouds = [];
+let stars  = [];
+
+// Score milestone flash
+let flashTimer = 0;
+let flashMsg   = '';
+
+// Particles (death burst)
+let particles = [];
+
+function initStars() {
+  stars = [];
+  for (let i=0; i<40; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * (H * 0.55),
+      r: Math.random() < 0.3 ? 1.5 : 1,
+      t: Math.random() * Math.PI * 2,
+    });
+  }
+}
+
+function resetGame() {
+  score      = 0;
+  frame_n    = 0;
+  speed      = 5.5;
+  GROUND_Y   = H - 54;
+  obstacles  = [];
+  clouds     = [];
+  particles  = [];
+  obsCooldown= 80;
+  flashTimer = 0;
+
+  dino = {
+    x: 60,
+    y: GROUND_Y,
+    vy: 0,
+    jumping: false,
+    jumpsLeft: 2,  // double jump
+    ducking: false,
+    w: 48,
+    h: 54,
+    duckH: 32,
+    animFrame: 0,
+    animTimer: 0,
+    alive: true,
+    ghostTimer: 0,
+  };
+
+  // Initial clouds
+  for (let i=0; i<4; i++) {
+    clouds.push({
+      x: 200 + i * 200 + Math.random() * 100,
+      y: 30 + Math.random() * 60,
+      w: 60 + Math.random() * 60,
+    });
+  }
+  initStars();
+}
+
+// ── INPUT ────────────────────────────────────────────────────
+const keys = {};
+let jumpQueued = false;
+let duckQueued = false;
+
+function doJump() {
+  if (state === 'idle' || state === 'dead') { startGame(); return; }
+  if (!dino.alive) return;
+  if (dino.jumpsLeft > 0) {
+    dino.vy = dino.jumpsLeft === 2 ? -13.5 : -10.5;
+    dino.jumping = true;
+    dino.jumpsLeft--;
+    jumpQueued = false;
+  }
+}
+function doDuck(on) {
+  if (!dino || !dino.alive) return;
+  dino.ducking = on;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+    e.preventDefault();
+    doJump();
+  }
+  if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+    e.preventDefault();
+    doDuck(true);
+  }
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'ArrowDown' || e.code === 'KeyS') doDuck(false);
+});
+
+// Touch
+document.addEventListener('touchstart', e => {
+  e.preventDefault();
+  doJump();
+}, { passive: false });
+document.addEventListener('touchend', e => {
+  e.preventDefault();
+}, { passive: false });
+
+// Button
+ovBtn.addEventListener('click', startGame);
+ovBtn.addEventListener('touchend', e => { e.preventDefault(); startGame(); });
+
+// ── GAME LOOP ────────────────────────────────────────────────
+function startGame() {
+  resetGame();
+  state = 'playing';
+  overlay.classList.add('hidden');
+  if (raf) cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(loop);
+}
+
+function gameOver() {
+  state = 'dead';
+  dino.alive = false;
+  if (score > hiScore) hiScore = score;
+
+  // Death particles
+  for (let i=0; i<28; i++) {
+    const angle = (Math.random() * Math.PI * 2);
+    const spd   = 1.5 + Math.random() * 4;
+    particles.push({
+      x: dino.x + dino.w/2,
+      y: dino.y + dino.h/2,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd - 2,
+      life: 1,
+      color: Math.random() < 0.5 ? C.glow : C.amber,
+      size: 1 + Math.random() * 3,
+    });
+  }
+
+  setTimeout(showGameOver, 600);
+}
+
+function showGameOver() {
+  ovTitle.textContent  = 'GAME OVER';
+  ovTitle.style.color  = C.red;
+  ovTitle.style.textShadow = `0 0 18px ${C.red}, 0 0 40px rgba(255,60,60,0.4)`;
+  ovSub.style.display  = 'none';
+  ovScore.style.display= 'block';
+  ovBest.style.display = 'block';
+  ovScore.textContent  = `SCORE  ${fmtScore(score)}`;
+  ovBest.textContent   = `BEST   ${fmtScore(hiScore)}`;
+  ovBtn.textContent    = '▶  RETRY';
+  overlay.classList.remove('hidden');
+}
+
+function fmtScore(n) {
+  return String(Math.floor(n)).padStart(5,'0');
+}
+
+function loop() {
+  if (state !== 'playing') return;
+  update();
+  draw();
+  raf = requestAnimationFrame(loop);
+}
+
+// ── UPDATE ───────────────────────────────────────────────────
+function update() {
+  frame_n++;
+  score += speed * 0.018;
+
+  // Speed ramp
+  if (frame_n % 600 === 0) {
+    speed = Math.min(speed + 0.4, 16);
+  }
+
+  // Score milestones
+  const sc = Math.floor(score);
+  if (sc > 0 && sc % 100 === 0 && sc !== flashTimer) {
+    flashTimer = sc;
+    flashMsg   = `+${sc}`;
+  }
+
+  // ── Dino physics ──
+  if (!dino.ducking || dino.jumping) {
+    dino.vy += 0.72; // gravity
+  }
+  dino.y += dino.vy;
+
+  if (dino.y >= GROUND_Y) {
+    dino.y  = GROUND_Y;
+    dino.vy = 0;
+    dino.jumping  = false;
+    dino.jumpsLeft = 2;
+  }
+
+  // Animation
+  if (dino.alive) {
+    dino.animTimer++;
+    if (dino.animTimer >= Math.max(3, 10 - speed * 0.4)) {
+      dino.animFrame++;
+      dino.animTimer = 0;
+    }
+  }
+
+  // ── Obstacles ──
+  obsCooldown--;
+  if (obsCooldown <= 0) {
+    spawnObstacle();
+    obsCooldown = Math.floor((150 + Math.random() * 180) / (speed * 0.12));
+  }
+
+  for (const ob of obstacles) ob.x -= speed;
+
+  // Remove off-screen
+  obstacles = obstacles.filter(ob => ob.x + ob.w > -20);
+
+  // ── Clouds ──
+  for (const cl of clouds) cl.x -= speed * 0.25;
+  if (clouds[0] && clouds[0].x + clouds[0].w < 0) clouds.shift();
+  if (clouds.length < 5) {
+    clouds.push({
+      x: W + 50,
+      y: 20 + Math.random() * 70,
+      w: 60 + Math.random() * 80,
+    });
+  }
+
+  // ── Stars drift (slow) ──
+  for (const s of stars) {
+    s.t += 0.03;
+    s.x -= speed * 0.05;
+    if (s.x < 0) { s.x = W; s.y = Math.random() * H * 0.55; }
+  }
+
+  // ── Particles ──
+  for (const p of particles) {
+    p.x  += p.vx;
+    p.y  += p.vy;
+    p.vy += 0.2;
+    p.life -= 0.035;
+  }
+  particles = particles.filter(p => p.life > 0);
+
+  // ── Collision ──
+  if (dino.alive) {
+    const dH = dino.ducking ? dino.duckH : dino.h;
+    const dY = dino.ducking ? dino.y + (dino.h - dino.duckH) : dino.y;
+    const dx1 = dino.x + 8, dy1 = dY + 6;
+    const dx2 = dino.x + dino.w - 10, dy2 = dY + dH - 4;
+
+    for (const ob of obstacles) {
+      let ox1 = ob.x + ob.pad, oy1 = ob.y + ob.pad;
+      let ox2 = ob.x + ob.w - ob.pad, oy2 = ob.y + ob.h - ob.pad;
+
+      if (dx2 > ox1 && dx1 < ox2 && dy2 > oy1 && dy1 < oy2) {
+        gameOver(); return;
+      }
+    }
+  }
+}
+
+function spawnObstacle() {
+  // Decide type: cactus variants or pterodactyl (after score 300)
+  const sc = Math.floor(score);
+  let type;
+
+  if (sc < 200 || Math.random() < 0.72) {
+    // Cactus
+    const ctype = sc < 150 ? 0 : Math.floor(Math.random() * 3);
+    const heights = [42, 38, 36]; // approx pixel heights * u
+    const widths  = [20, 26, 58]; // approx widths
+    const h = heights[ctype] * 2;
+    const w = widths[ctype]  * 2;
+    obstacles.push({
+      kind: 'cactus',
+      ctype,
+      x: W + 10,
+      y: GROUND_Y + dino.h - h + 2,
+      w, h,
+      pad: 4,
+    });
+  } else {
+    // Pterodactyl — at varied heights
+    const heights = [GROUND_Y - 20, GROUND_Y - 44, GROUND_Y - 10];
+    const fy = heights[Math.floor(Math.random() * heights.length)];
+    obstacles.push({
+      kind: 'ptero',
+      x: W + 10,
+      y: fy,
+      w: 42, h: 28,
+      pad: 5,
+      wingF: 0,
+      wingTimer: 0,
+    });
+  }
+}
+
+// ── DRAW ─────────────────────────────────────────────────────
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Stars
+  for (const s of stars) {
+    const a = 0.3 + 0.2 * Math.sin(s.t);
+    ctx.fillStyle = `rgba(74,96,64,${a})`;
+    ctx.fillRect(Math.round(s.x), Math.round(s.y), s.r, s.r);
+  }
+
+  // Clouds (pixel block style)
+  ctx.fillStyle = C.cloud;
+  for (const cl of clouds) {
+    const cx = Math.round(cl.x);
+    ctx.fillRect(cx, cl.y, cl.w, 6);
+    ctx.fillRect(cx + 6, cl.y - 5, cl.w - 12, 5);
+    ctx.fillRect(cx + 14, cl.y - 10, cl.w - 28, 5);
+  }
+
+  // Ground
+  ctx.fillStyle = C.ground;
+  ctx.fillRect(0, GROUND_Y + dino.h - 2, W, 2);
+  ctx.fillStyle = C.ground2;
+  ctx.fillRect(0, GROUND_Y + dino.h, W, H - (GROUND_Y + dino.h));
+
+  // Ground texture — dashes
+  ctx.fillStyle = '#1c1c0c';
+  for (let gx=((frame_n * speed * 0.5) % 30); gx < W; gx+=30) {
+    ctx.fillRect(gx, GROUND_Y + dino.h + 3, 16, 2);
+  }
+
+  // Dino
+  if (dino.alive) {
+    drawDino(Math.round(dino.x), Math.round(dino.y), dino.animFrame, dino.ducking);
+  }
+
+  // Obstacles
+  for (const ob of obstacles) {
+    if (ob.kind === 'cactus') {
+      drawCactus(Math.round(ob.x), Math.round(ob.y), ob.ctype);
+    } else {
+      ob.wingTimer++;
+      if (ob.wingTimer >= 12) { ob.wingF = 1 - ob.wingF; ob.wingTimer = 0; }
+      drawPterodactyl(Math.round(ob.x), Math.round(ob.y), ob.wingF);
+    }
+  }
+
+  // Particles
+  for (const p of particles) {
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+
+  // Score flash
+  if (flashMsg && flashTimer > 0) {
+    const age = (Math.floor(score) - flashTimer);
+    if (age < 60) {
+      ctx.globalAlpha = Math.max(0, 1 - age / 50);
+      ctx.fillStyle = C.amber;
+      ctx.font = `bold 10px 'Press Start 2P'`;
+      ctx.textAlign = 'center';
+      ctx.fillText(flashMsg, W/2, H/2 - 20 + age * 0.3);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // HUD score
+  scoreEl.textContent = fmtScore(score);
+  hiEl.textContent    = fmtScore(hiScore);
+
+  // Speed indicator — subtle green bar at top
+  const speedPct = (speed - 5.5) / (16 - 5.5);
+  ctx.fillStyle = 'rgba(57,255,20,0.12)';
+  ctx.fillRect(0, 0, W * speedPct, 2);
+  ctx.fillStyle = 'rgba(57,255,20,0.5)';
+  ctx.fillRect(0, 0, 3, 2);
+}
+
+// ── IDLE DRAW (just show the dino waiting) ───────────────────
+function idleDraw() {
+  if (state !== 'idle') return;
+  resize();
+  GROUND_Y = H - 54;
+
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Ground
+  ctx.fillStyle = C.ground;
+  ctx.fillRect(0, GROUND_Y + 54 - 2, W, 2);
+  ctx.fillStyle = C.ground2;
+  ctx.fillRect(0, GROUND_Y + 54, W, H - (GROUND_Y + 54));
+
+  // Stars
+  if (!stars.length) initStars();
+  for (const s of stars) {
+    ctx.fillStyle = `rgba(74,96,64,0.35)`;
+    ctx.fillRect(Math.round(s.x), Math.round(s.y), s.r, s.r);
+  }
+
+  // Idle dino
+  drawDino(60, GROUND_Y, 0, false);
+  requestAnimationFrame(idleDraw);
+}
+
+// ── INIT ─────────────────────────────────────────────────────
+// Show start overlay with correct text
+ovTitle.textContent = 'DINO RUN';
+ovTitle.style.color = C.glow;
+ovTitle.style.textShadow = `0 0 18px ${C.glow}, 0 0 40px rgba(57,255,20,0.4)`;
+ovSub.style.display   = 'block';
+ovScore.style.display = 'none';
+ovBest.style.display  = 'none';
+ovBtn.textContent = '▶  START';
+
+initStars();
+idleDraw();
+</script>
+</body>
+</html>
